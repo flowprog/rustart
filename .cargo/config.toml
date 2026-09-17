@@ -1,0 +1,10 @@
+# 项目本地 cargo 配置。
+#
+# gpui 在 release 构建（非 debug_assertions）时用 fxc.exe 预编译 DirectX 着色器，
+# 本机未安装 Windows SDK（无 fxc.exe）。这里用项目内的 fxc 替身
+# （src/bin/fxc_shim.rs，调用系统自带 D3DCompiler_47.dll）。
+#
+# 注意：先 `cargo build --bin fxc_shim` 生成替身，再 `cargo build --release`；
+# cargo clean 后需要重新构建替身。若本机装了 Windows SDK，可删除本文件。
+[env]
+GPUI_FXC_PATH = "F:\\code\\rust\\rustart\\target\\debug\\fxc_shim.exe"

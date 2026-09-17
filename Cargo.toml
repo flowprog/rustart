@@ -1,0 +1,53 @@
+[package]
+name = "rustart"
+version = "1.0.0"
+edition = "2024"
+description = "Windows 快速启动器（类 uTools）：全局热键唤起、拼音搜索开始菜单应用"
+default-run = "rustart"
+
+[dependencies]
+gpui = "0.2.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+parking_lot = "0.12"
+futures = "0.3"
+image = { version = "0.25", default-features = false }
+encoding_rs = "0.8"
+lnk = "0.5"
+pinyin = { version = "0.11", features = ["heteronym"] }
+unicode-segmentation = "1"
+global-hotkey = "0.7"
+tray-icon = "0.21"
+winreg = "0.55"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Controls",
+    "Win32_UI_Input_Ime",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_System_SystemInformation",
+    "Win32_Security",
+]
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.dev]
+opt-level = 0
+debug = 1
+
+[profile.release]
+opt-level = 2
+lto = "thin"
