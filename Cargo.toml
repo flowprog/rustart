@@ -13,8 +13,6 @@ anyhow = "1"
 parking_lot = "0.12"
 futures = "0.3"
 image = { version = "0.25", default-features = false }
-encoding_rs = "0.8"
-lnk = "0.5"
 pinyin = { version = "0.11", features = ["heteronym"] }
 unicode-segmentation = "1"
 global-hotkey = "0.7"

@@ -9,7 +9,8 @@ pub enum EntrySource {
     StartMenu,
     /// 手动拖入置顶（feat.md §2.5）
     Pinned,
-    /// Microsoft Store（UWP）应用：target 字段存 AUMID，启动走 shell:AppsFolder
+    /// 经 AUMID 启动的应用（UWP/MSIX 或 Win32 AppKeyStore 注册）：
+    /// target 字段存 AppID，启动走 shell:AppsFolder
     Uwp,
 }
 

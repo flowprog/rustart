@@ -58,9 +58,11 @@ pub fn shell_launch_admin(target: &Path, arguments: &str) -> Result<(), String> 
     }
 }
 
-/// 启动 Microsoft Store（UWP）应用（feat.md §6）。
-/// 通过 `shell:AppsFolder` 命名空间解析 AUMID；
-/// AUMID 格式 `PackageFamilyName!AppId`，如 `Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`。
+/// 通过 AUMID 启动应用（feat.md §6）：UWP/MSIX 应用，以及 Win32 经
+/// AppKeyStore 注册的开始菜单应用（如 `Devolutions.UniGetUI`）。
+/// 通过 `shell:AppsFolder` 命名空间解析 AppID；
+/// UWP AUMID 形如 `PackageFamilyName!AppId`，
+/// 如 `Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`。
 /// UWP 应用沙箱运行，不支持 `runas`（管理员提权），右键菜单应隐藏该项。
 pub fn shell_launch_uwp(aumid: &str) -> Result<(), String> {
     let target = HSTRING::from(format!("shell:AppsFolder\\{aumid}"));
