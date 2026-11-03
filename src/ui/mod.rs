@@ -528,12 +528,14 @@ pub fn handle_app_event(event: AppEvent, cx: &mut App) {
     match event {
         AppEvent::HotkeyPressed => toggle_main_window(cx),
         AppEvent::TrayShow => open_main_window(cx),
-        // 重跑启动时的扫描流程（feat.md §4）：中途安装/卸载程序后手动刷新
+        // 重跑启动时的扫描流程（feat.md §4）：中途安装/卸载程序后手动刷新。
+        // 清空图标缓存，让 load_icons 全量重提（否则应用升级换图标后仍显示旧图）
         AppEvent::TrayRescan => {
             cx.update_global::<SharedData, _>(|g, _| {
                 g.scan_started = false;
                 g.scan_done = false;
                 g.notify_on_scan_done = true;
+                g.icons.clear();
             });
             start_scan(cx);
         }
