@@ -1,6 +1,7 @@
 //! GPUI 界面层：全局共享状态、动作与按键绑定、窗口生命周期、平台事件分发。
 
 pub mod about;
+mod icon_image;
 pub mod launcher;
 pub mod settings;
 pub mod text_input;
@@ -499,24 +500,13 @@ pub(crate) fn load_icons(cx: &mut App) {
         let _ = cx.update(|cx: &mut App| {
             cx.update_global::<SharedData, _>(|g, _| {
                 for (key, img) in icons {
-                    g.icons.insert(key, rgba_to_render_image(img));
+                    g.icons.insert(key, icon_image::to_render_image(img));
                 }
             });
             launcher::refresh_open_window(cx);
         });
     })
     .detach();
-}
-
-/// RgbaImage → GPUI RenderImage（BGRA、非预乘）。
-pub fn rgba_to_render_image(img: image::RgbaImage) -> Arc<gpui::RenderImage> {
-    let (w, h) = img.dimensions();
-    let mut data = img.into_raw();
-    for px in data.chunks_exact_mut(4) {
-        px.swap(0, 2); // RGBA → BGRA
-    }
-    let buffer = image::RgbaImage::from_raw(w, h, data).expect("像素缓冲尺寸不变");
-    Arc::new(gpui::RenderImage::new([image::Frame::new(buffer)]))
 }
 
 // ---------------------------------------------------------------------------

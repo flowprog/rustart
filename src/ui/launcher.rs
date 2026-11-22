@@ -8,22 +8,20 @@
 //!   改用 WM_NCLBUTTONDOWN(HTCAPTION) 原生移动（feat.md §1.3）
 
 use super::{
-    main_window_size, panel_width, text_input::SearchInput, SharedData, WindowsRef, CELL_H, CELL_W,
-    MAX_ROWS, MAIN_WINDOW_TITLE,
+    CELL_H, CELL_W, MAIN_WINDOW_TITLE, MAX_ROWS, SharedData, WindowsRef, icon_image,
+    main_window_size, panel_width, rgba8, text_input::SearchInput,
 };
 use crate::model::{path_key, AppEntry, EntrySource};
 use crate::win;
 use gpui::{
     prelude::*, AnyElement, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity,
-    ExternalPaths, FocusHandle, Focusable, ImageSource, InteractiveElement, IntoElement,
+    ExternalPaths, FocusHandle, Focusable, InteractiveElement, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString,
-    Window, div, img, point, px,
+    Window, div, point, px,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-
-use super::rgba8;
 
 // 主题色（浅色风格：浅灰蓝底 + 深色文字 + 蓝色点缀）
 const PANEL_BG: gpui::Rgba = rgba8(0xF3, 0xF5, 0xFA, 0xFF);
@@ -1236,14 +1234,9 @@ fn menu_item_danger(
     menu_item(id, label, on_click).text_color(STATUS_RED)
 }
 
-fn render_icon_or_placeholder(icon: Option<Arc<gpui::RenderImage>>, size: f32) -> impl IntoElement {
+fn render_icon_or_placeholder(icon: Option<Arc<gpui::RenderImage>>, size: f32) -> AnyElement {
     if let Some(image) = icon {
-        div()
-            .size(px(size))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(img(ImageSource::Render(image)).size(px(size)))
+        icon_image::render(image, px(size)).into_any_element()
     } else {
         div()
             .size(px(size))
@@ -1255,6 +1248,7 @@ fn render_icon_or_placeholder(icon: Option<Arc<gpui::RenderImage>>, size: f32) -
             .text_size(px(size * 0.42))
             .text_color(TEXT_DIM)
             .child("·")
+            .into_any_element()
     }
 }
 
