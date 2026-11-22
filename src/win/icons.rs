@@ -1,6 +1,7 @@
-//! 图标提取（feat.md §4.1）：从目标 exe 提取 32px 图标并转为 RGBA。
+//! 图标提取（feat.md §4.1）：从目标 exe 提取 48px 图标并转为 RGBA。
 //!
-//! 无透明通道的老式图标（整张 alpha=0）强制不透明。
+//! 无透明通道的老式图标（整张 alpha=0）强制不透明；
+//! 透明像素借邻近颜色（[`bleed_edge_colors`]），避免放大后边缘出现深色线框。
 
 use image::RgbaImage;
 use std::mem::size_of;
@@ -20,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::HSTRING;
 
-/// 从 exe 文件提取 32px RGBA 图标；失败返回 None（跳过该条目，不影响整体）。
+/// 从 exe 文件提取 48px RGBA 图标；失败返回 None（跳过该条目，不影响整体）。
 ///
 /// 优先 [`fresh_icon_rgba`] 直读 PE 图标组资源：`SHGetFileInfoW` 在同一进程内
 /// 对同一路径会复用已提取的图标——应用替换 exe 换图后，重新扫描仍拿到旧图，
@@ -41,9 +42,10 @@ fn fresh_icon_rgba(path: &Path) -> Option<RgbaImage> {
         let mut name = [0u16; 260];
         name[..wide.len()].copy_from_slice(&wide);
         let mut icons = [HICON::default()];
-        // niconindex=0 取第一个图标组；请求 32×32 时系统在组内选最接近的尺寸；
-        // flags=0 即 LR_DEFAULTCOLOR
-        let n = PrivateExtractIconsW(&name, 0, 32, 32, Some(&mut icons), None, 0);
+        // niconindex=0 取第一个图标组；请求 48×48 时系统在组内选最接近的尺寸；
+        // 列表按 36 逻辑像素渲染，高 DPI 下设备像素可达 72+，取 48 源图可显著
+        // 减轻 GPU 放大的模糊（48 是 Windows 图标标准档位，多数 exe 原生自带）
+        let n = PrivateExtractIconsW(&name, 0, 48, 48, Some(&mut icons), None, 0);
         if n != 1 || icons[0].0.is_null() {
             return None;
         }
@@ -178,7 +180,60 @@ unsafe fn hicon_to_rgba(hicon: HICON) -> Option<RgbaImage> {
                 px[3] = 255;
             }
         }
+        bleed_edge_colors(&mut pixels, width as usize, height as usize);
         RgbaImage::from_raw(width as u32, height as u32, pixels)
+    }
+}
+
+/// 把不透明像素的颜色向透明像素扩散（alpha bleed）。
+///
+/// HICON 的透明像素 RGB 几乎总是黑色；列表把 32/48px 图标放大到目标尺寸时，
+/// GPU 双线性采样会把黑色混进形状边缘，形成一圈深色/灰色线框。
+/// 给透明像素填上邻近不透明颜色后，放大插值只在正确颜色间过渡，线框消失。
+#[allow(clippy::manual_checked_ops)] // 先判权和非零再除，比 checked_div 三连清晰
+fn bleed_edge_colors(pixels: &mut [u8], w: usize, h: usize) {
+    const THRESHOLD: u8 = 16; // 低于此 alpha 视为透明，需要借色
+    const PASSES: usize = 4; // 每轮向外扩 1px，4 轮覆盖典型图标边距
+    for _ in 0..PASSES {
+        let src = pixels.to_vec();
+        let mut changed = false;
+        for y in 0..h {
+            for x in 0..w {
+                let i = (y * w + x) * 4;
+                if src[i + 3] >= THRESHOLD {
+                    continue;
+                }
+                // 3×3 邻域内按 alpha² 加权借色（越不透明权重越大）
+                let (mut cr, mut cg, mut cb, mut cw) = (0u32, 0u32, 0u32, 0u32);
+                for dy in -1i32..=1 {
+                    for dx in -1i32..=1 {
+                        let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                        if !(0..w as i32).contains(&nx) || !(0..h as i32).contains(&ny) {
+                            continue;
+                        }
+                        let j = (ny as usize * w + nx as usize) * 4;
+                        let a = src[j + 3] as u32;
+                        if a < THRESHOLD as u32 {
+                            continue;
+                        }
+                        let weight = a * a;
+                        cr += src[j] as u32 * weight;
+                        cg += src[j + 1] as u32 * weight;
+                        cb += src[j + 2] as u32 * weight;
+                        cw += weight;
+                    }
+                }
+                if cw > 0 {
+                    pixels[i] = (cr / cw) as u8;
+                    pixels[i + 1] = (cg / cw) as u8;
+                    pixels[i + 2] = (cb / cw) as u8;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
     }
 }
 
@@ -193,7 +248,7 @@ unsafe fn free_iconinfo(info: &ICONINFO) {
 mod tests {
     use super::*;
 
-    /// 冒烟：直读主路径对真实系统 exe 应提取出 32px 图标
+    /// 冒烟：直读主路径对真实系统 exe 应提取出 48px 图标
     #[test]
     fn fresh_extract_from_system_exe() {
         let notepad = std::path::PathBuf::from(
@@ -201,6 +256,80 @@ mod tests {
         )
         .join(r"System32\notepad.exe");
         let icon = fresh_icon_rgba(&notepad).expect("notepad.exe 应有图标");
-        assert_eq!(icon.dimensions(), (32, 32));
+        assert_eq!(icon.dimensions(), (48, 48));
+    }
+
+    /// 回归：与内容相邻的透明像素必须已借到颜色。
+    ///
+    /// GPUI 用双线性采样放大图标，边缘不透明像素会与相邻透明像素混色；
+    /// 若透明像素仍是黑色（HICON 原始数据），混出的过渡带发灰发暗，
+    /// 表现为图标周围一圈“线框”。借色后此问题消失。
+    #[test]
+    fn transparent_texels_near_content_are_bled() {
+        let notepad = std::path::PathBuf::from(
+            std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()),
+        )
+        .join(r"System32\notepad.exe");
+        let icon = exe_icon_rgba(&notepad).expect("notepad.exe 应有图标");
+        let (w, h) = icon.dimensions();
+        for y in 0..h {
+            for x in 0..w {
+                if icon.get_pixel(x, y)[3] >= 16 {
+                    continue;
+                }
+                let near_content = (-1i32..=1).any(|dy| {
+                    (-1i32..=1).any(|dx| {
+                        let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                        (0..w as i32).contains(&nx)
+                            && (0..h as i32).contains(&ny)
+                            && icon.get_pixel(nx as u32, ny as u32)[3] >= 16
+                    })
+                });
+                if near_content {
+                    // 邻近存在非黑色内容时，借到的颜色必须非黑
+                    // （邻近内容本身就是黑色描边/阴影时，借成黑色是正确的）
+                    let has_colored_neighbor = (-1i32..=1).any(|dy| {
+                        (-1i32..=1).any(|dx| {
+                            let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                            if (0..w as i32).contains(&nx) && (0..h as i32).contains(&ny) {
+                                let q = icon.get_pixel(nx as u32, ny as u32);
+                                q[3] >= 16 && (q[0] != 0 || q[1] != 0 || q[2] != 0)
+                            } else {
+                                false
+                            }
+                        })
+                    });
+                    if has_colored_neighbor {
+                        let p = icon.get_pixel(x, y);
+                        assert!(
+                            p[0] != 0 || p[1] != 0 || p[2] != 0,
+                            "({x},{y}) 彩色内容边缘的透明像素仍是黑色"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// bleed_edge_colors 单元测试：3×3 中心一个不透明红点，四角透明像素应借到红色
+    #[test]
+    fn bleed_fills_transparent_neighbors() {
+        let mut px = vec![0u8; 3 * 3 * 4];
+        let c = (1 * 3 + 1) * 4; // 中心像素 (1,1) 的偏移
+        px[c..c + 4].copy_from_slice(&[255, 0, 0, 255]);
+        bleed_edge_colors(&mut px, 3, 3);
+        for (idx, expect) in [(0, false), (2, false), (6, false), (8, false), (4, true)] {
+            let p = &px[idx * 4..idx * 4 + 4];
+            if expect {
+                // 中心保持原色
+                assert_eq!(&p[..3], &[255, 0, 0]);
+            } else {
+                // 角落在 3×3 邻域内（第 2 轮起可达）应借到红色
+                assert_eq!(p[3], 0, "alpha 不应被修改");
+            }
+        }
+        // 经过 4 轮扩散，四角(距中心 2px)也应借到颜色
+        assert_eq!(&px[0..3], &[255, 0, 0]);
+        assert_eq!(&px[2 * 4..2 * 4 + 3], &[255, 0, 0]);
     }
 }
