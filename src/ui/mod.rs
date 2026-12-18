@@ -254,7 +254,38 @@ impl SharedData {
                 crate::pinyin_search::compare_names(&self.entries[a.0].name, &self.entries[b.0].name)
             })
         });
+        // 「上次」：该关键字上次启动过的程序排最前，其余元素相对顺序不变
+        if let Some(last_path) = self.config.last_opened.get(&kw) {
+            if let Some(pos) = hits
+                .iter()
+                .position(|(i, _)| self.entries[*i].path_key() == *last_path)
+            {
+                let last = hits.remove(pos);
+                hits.insert(0, last);
+            }
+        }
         hits.into_iter().map(|(i, _)| i).collect()
+    }
+
+    /// 当前关键字对应的「上次启动」目标路径（归一化关键字查找）。
+    pub fn last_opened_path(&self, raw_query: &str) -> Option<&str> {
+        let kw = normalize_keyword(raw_query);
+        if kw.is_empty() {
+            return None;
+        }
+        self.config.last_opened.get(&kw).map(|s| s.as_str())
+    }
+
+    /// 记录某关键字下成功启动的程序（供下次输入该关键字时置顶并显示「上次」提示）。
+    pub fn record_last_opened(&mut self, raw_query: &str, path_key: &str) {
+        let kw = normalize_keyword(raw_query);
+        if kw.is_empty() {
+            return;
+        }
+        if self.config.last_opened.get(&kw).map(|s| s.as_str()) != Some(path_key) {
+            self.config.last_opened.insert(kw, path_key.to_string());
+            self.config.save();
+        }
     }
 
     /// 持久化当前顺序（order 落盘，feat.md §5.1）。
@@ -728,6 +759,25 @@ mod tests {
         // exe 名搜索同样保持对齐
         let idx = g.entries.iter().position(|e| e.name == "termy").unwrap();
         assert!(g.search_indices("termy").contains(&idx));
+    }
+
+    #[test]
+    fn last_opened_moves_to_front_keeping_rest_order() {
+        let mut g = shared(&["微信", "微信支付", "微店", "计算器"]);
+        // 输入 w 时默认按匹配度/名称排序
+        let before = g.search_indices("w");
+        assert!(before.len() >= 2);
+        // 假设上次在关键字 w 下启动了排序中靠后的那个
+        let target = before[before.len() - 1];
+        let path = g.entries[target].path_key();
+        g.record_last_opened("W", &path);
+        assert_eq!(g.last_opened_path(" w "), Some(path.as_str()));
+        let after = g.search_indices("w");
+        assert_eq!(after[0], target, "上次启动的条目应排最前");
+        // 其余元素相对顺序不变
+        assert_eq!(after[1..], before[..before.len() - 1]);
+        // 空关键字不产生「上次」置顶
+        assert_eq!(g.last_opened_path(""), None);
     }
 
     #[test]

@@ -456,7 +456,10 @@ impl Launcher {
             _ => win::launcher::shell_launch(&entry.target, &entry.arguments),
         };
         match result {
-            Ok(()) => self.launch_success_cleanup(window, cx),
+            Ok(()) => {
+                self.remember_last_opened(&entry.path_key(), cx);
+                self.launch_success_cleanup(window, cx)
+            }
             Err(msg) => self.set_status(msg, cx),
         }
     }
@@ -471,9 +474,24 @@ impl Launcher {
             _ => win::launcher::shell_launch_admin(&entry.target, &entry.arguments),
         };
         match result {
-            Ok(()) => self.launch_success_cleanup(window, cx),
+            Ok(()) => {
+                self.remember_last_opened(&entry.path_key(), cx);
+                self.launch_success_cleanup(window, cx)
+            }
             Err(msg) => self.set_status(msg, cx),
         }
+    }
+
+    /// 记录当前搜索关键字下启动的程序（下次输入该关键字时置顶并显示「上次」）。
+    /// 必须在 launch_success_cleanup 清空输入前调用。
+    fn remember_last_opened(&self, path_key: &str, cx: &mut Context<Self>) {
+        if self.query.trim().is_empty() {
+            return;
+        }
+        let query = self.query.clone();
+        cx.update_global::<SharedData, _>(|g, _| {
+            g.record_last_opened(&query, path_key);
+        });
     }
 
     /// 启动成功：清空搜索、隐藏窗口（feat.md §6.1）。
@@ -1118,9 +1136,14 @@ impl Launcher {
         let name: SharedString = entry.name.clone().into();
         let path = entry.path_key();
         let searching = self.is_searching();
+        // 「上次」提示：当前关键字上次启动的程序（已由 search_indices 置顶到第一格）
+        let show_last_hint = searching
+            && displayed_idx == 0
+            && g.last_opened_path(&self.query) == Some(path.as_str());
 
         div()
             .id(("cell", displayed_idx))
+            .relative()
             // 悬停显示完整名称（feat.md §2.3）：格子下方名称超宽被截断时仍可看到全名；
             // 同名条目额外附完整路径（与「打开文件位置」同一路径）以便区分
             .tooltip({
@@ -1189,6 +1212,22 @@ impl Launcher {
                 )
                 // 松手：顺序已在让位过程中落盘
                 .on_drop(cx.listener(Self::drop_reorder))
+            })
+            .when(show_last_hint, |cell| {
+                cell.child(
+                    div()
+                        .absolute()
+                        .top(px(2.0))
+                        .right(px(2.0))
+                        .px(px(4.0))
+                        .py(px(1.0))
+                        .rounded(px(4.0))
+                        .bg(ACCENT)
+                        .text_size(px(9.0))
+                        .line_height(px(11.0))
+                        .text_color(rgba8(0xFF, 0xFF, 0xFF, 0xFF))
+                        .child("上次"),
+                )
             })
             .child(render_icon_or_placeholder(icon, 36.0))
             .child(

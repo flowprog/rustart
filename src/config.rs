@@ -7,6 +7,7 @@
 use crate::hotkey_cfg::Hotkey;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -30,6 +31,8 @@ pub struct Config {
     pub space_launch: bool,
     /// 每排显示个数（默认 9，有效范围 5–11）
     pub per_row: usize,
+    /// 按搜索关键字记住上次启动的程序（归一化关键字 → 目标路径小写）
+    pub last_opened: HashMap<String, String>,
 }
 
 impl Default for Config {
@@ -41,6 +44,7 @@ impl Default for Config {
             auto_start: true,
             space_launch: false,
             per_row: 9,
+            last_opened: HashMap::new(),
         }
     }
 }
